@@ -7,7 +7,9 @@
 
 package frc.robot;
 
+import com.ctre.phoenix6.CANBus;
 import edu.wpi.first.wpilibj.RobotBase;
+import frc.robot.generated.TunerConstants;
 
 /**
  * This class defines the runtime mode used by AdvantageKit. The mode is always "real" when running
@@ -17,6 +19,18 @@ import edu.wpi.first.wpilibj.RobotBase;
 public final class Constants {
   public static final Mode simMode = Mode.SIM;
   public static final Mode currentMode = RobotBase.isReal() ? Mode.REAL : simMode;
+
+  /** The bus every drivetrain device lives on. Change the bus name in TunerConstants. */
+  public static final CANBus CAN_BUS = TunerConstants.kCANBus;
+
+  /**
+   * Enables Field Oriented Control on every Phoenix control request. Needs Phoenix Pro; unlicensed
+   * devices fall back to normal commutation for voltage requests.
+   */
+  public static final boolean USE_FOC = true;
+
+  /** High-frequency odometry rate. CAN FD (CANivore) can carry 250 Hz; the roboRIO bus 100 Hz. */
+  public static final double ODOMETRY_HZ = CAN_BUS.isNetworkFD() ? 250.0 : 100.0;
 
   public static enum Mode {
     /** Running on a real robot. */
