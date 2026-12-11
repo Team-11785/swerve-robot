@@ -8,6 +8,8 @@
 package frc.robot.subsystems.drive;
 
 import static frc.robot.Constants.CAN_BUS;
+import static frc.robot.Constants.CONTROL_SIGNAL_HZ;
+import static frc.robot.Constants.HEALTH_SIGNAL_HZ;
 import static frc.robot.Constants.ODOMETRY_HZ;
 import static frc.robot.Constants.USE_FOC;
 import static frc.robot.util.PhoenixUtil.*;
@@ -35,6 +37,7 @@ import edu.wpi.first.units.measure.Angle;
 import edu.wpi.first.units.measure.AngularVelocity;
 import edu.wpi.first.units.measure.Current;
 import edu.wpi.first.units.measure.Voltage;
+import frc.robot.util.PhoenixSignals;
 import java.util.Queue;
 
 /**
@@ -179,36 +182,44 @@ public class ModuleIOTalonFXS implements ModuleIO {
     // Configure periodic frames
     BaseStatusSignal.setUpdateFrequencyForAll(ODOMETRY_HZ, drivePosition, turnPosition);
     BaseStatusSignal.setUpdateFrequencyForAll(
-        50.0,
+        CONTROL_SIGNAL_HZ,
+        driveVelocity,
+        driveAppliedVolts,
+        turnAbsolutePosition,
+        turnVelocity,
+        turnAppliedVolts);
+    BaseStatusSignal.setUpdateFrequencyForAll(HEALTH_SIGNAL_HZ, driveCurrent, turnCurrent);
+    ParentDevice.optimizeBusUtilizationForAll(driveTalon, turnTalon);
+    PhoenixSignals.register(
+        drivePosition,
         driveVelocity,
         driveAppliedVolts,
         driveCurrent,
         turnAbsolutePosition,
+        turnPosition,
         turnVelocity,
         turnAppliedVolts,
         turnCurrent);
-    ParentDevice.optimizeBusUtilizationForAll(driveTalon, turnTalon);
   }
 
   @Override
   public void updateInputs(ModuleIOInputs inputs) {
-    // Refresh all signals
-    var driveStatus =
-        BaseStatusSignal.refreshAll(drivePosition, driveVelocity, driveAppliedVolts, driveCurrent);
-    var turnStatus =
-        BaseStatusSignal.refreshAll(turnPosition, turnVelocity, turnAppliedVolts, turnCurrent);
-    var turnEncoderStatus = BaseStatusSignal.refreshAll(turnAbsolutePosition);
+    boolean driveOk =
+        BaseStatusSignal.isAllGood(drivePosition, driveVelocity, driveAppliedVolts, driveCurrent);
+    boolean turnOk =
+        BaseStatusSignal.isAllGood(turnPosition, turnVelocity, turnAppliedVolts, turnCurrent);
+    boolean turnEncoderOk = BaseStatusSignal.isAllGood(turnAbsolutePosition);
 
     // Update drive inputs
-    inputs.driveConnected = driveConnectedDebounce.calculate(driveStatus.isOK());
+    inputs.driveConnected = driveConnectedDebounce.calculate(driveOk);
     inputs.drivePositionRad = Units.rotationsToRadians(drivePosition.getValueAsDouble());
     inputs.driveVelocityRadPerSec = Units.rotationsToRadians(driveVelocity.getValueAsDouble());
     inputs.driveAppliedVolts = driveAppliedVolts.getValueAsDouble();
     inputs.driveCurrentAmps = driveCurrent.getValueAsDouble();
 
     // Update turn inputs
-    inputs.turnConnected = turnConnectedDebounce.calculate(turnStatus.isOK());
-    inputs.turnEncoderConnected = turnEncoderConnectedDebounce.calculate(turnEncoderStatus.isOK());
+    inputs.turnConnected = turnConnectedDebounce.calculate(turnOk);
+    inputs.turnEncoderConnected = turnEncoderConnectedDebounce.calculate(turnEncoderOk);
     inputs.turnAbsolutePosition = Rotation2d.fromRotations(turnAbsolutePosition.getValueAsDouble());
     inputs.turnPosition = Rotation2d.fromRotations(turnPosition.getValueAsDouble());
     inputs.turnVelocityRadPerSec = Units.rotationsToRadians(turnVelocity.getValueAsDouble());

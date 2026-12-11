@@ -24,13 +24,19 @@ public final class Constants {
   public static final CANBus CAN_BUS = TunerConstants.kCANBus;
 
   /**
-   * Enables Field Oriented Control on every Phoenix control request. Needs Phoenix Pro; unlicensed
-   * devices fall back to normal commutation for voltage requests.
+   * Enables Field Oriented Control on every Phoenix control request. Needs a Phoenix Pro license;
+   * turn it on once the motors are licensed.
    */
-  public static final boolean USE_FOC = true;
+  public static final boolean USE_FOC = false;
 
   /** High-frequency odometry rate. CAN FD (CANivore) can carry 250 Hz; the roboRIO bus 100 Hz. */
   public static final double ODOMETRY_HZ = CAN_BUS.isNetworkFD() ? 250.0 : 100.0;
+
+  /** Rate for signals the drive code reacts to: velocities, applied volts, absolute encoders. */
+  public static final double CONTROL_SIGNAL_HZ = 50.0;
+
+  /** Rate for signals only used to watch the robot's health, like motor currents. */
+  public static final double HEALTH_SIGNAL_HZ = 10.0;
 
   public static enum Mode {
     /** Running on a real robot. */
