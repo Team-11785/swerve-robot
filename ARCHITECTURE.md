@@ -40,3 +40,20 @@ RobotContainer            composition root: picks hardware for the mode, builds 
 Set `Constants.HAS_GYRO = true`. `DriveContainer` then uses
 `FallbackHeading(GyroHeading(gyro), EncoderHeading())`. The gyro comes from
 `RobotHardware.createGyroIO()`, so a T265 is just another `GyroIO` returned there.
+
+## Log replay
+
+Every run writes a `.wpilog` (`/U/logs` on the robot, `logs/` in sim). Replay feeds a log's
+inputs back through the current code and logs the new outputs under `ReplayOutputs/`.
+
+```
+tools/replay/check_replay.sh                 # sim -> scripted drive -> replay -> compare (≈15 s)
+tools/replay/check_replay.sh path/to.wpilog  # replay any log (e.g. from the robot) and compare
+```
+
+PASS means the replayed outputs equal the original ones, value for value. A FAIL after a code change
+is expected: it shows exactly which outputs your change affected. Replay by hand with
+`ROBOT_SIM_MODE=REPLAY AKIT_LOG_PATH=<log>`.
+
+If replay ever differs on unchanged code, something read data that didn't come through an IO
+interface (rule 1 above).

@@ -13,11 +13,14 @@ import frc.robot.generated.TunerConstants;
 
 /**
  * This class defines the runtime mode used by AdvantageKit. The mode is always "real" when running
- * on a roboRIO. Change the value of "simMode" to switch between "sim" (physics sim) and "replay"
- * (log replay from a file).
+ * on a roboRIO. On a computer it is "sim" (physics sim), or "replay" (log replay from a file) when
+ * the ROBOT_SIM_MODE environment variable is REPLAY.
  */
 public final class Constants {
-  public static final Mode simMode = Mode.SIM;
+  /** Environment variable that picks the desktop mode: unset or SIM, or REPLAY. */
+  public static final String SIM_MODE_ENV_VAR = "ROBOT_SIM_MODE";
+
+  public static final Mode simMode = simModeFromEnvironment();
   public static final Mode currentMode = RobotBase.isReal() ? Mode.REAL : simMode;
 
   /** The bus every drivetrain device lives on. Change the bus name in TunerConstants. */
@@ -40,6 +43,10 @@ public final class Constants {
 
   /** False while no gyro is fitted: heading then comes from the wheel encoders alone. */
   public static final boolean HAS_GYRO = false;
+
+  private static Mode simModeFromEnvironment() {
+    return "REPLAY".equalsIgnoreCase(System.getenv(SIM_MODE_ENV_VAR)) ? Mode.REPLAY : Mode.SIM;
+  }
 
   public static enum Mode {
     /** Running on a real robot. */
