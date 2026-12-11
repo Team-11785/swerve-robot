@@ -5,25 +5,25 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
-package frc.robot.subsystems.drive;
-
-import static frc.robot.Constants.ODOMETRY_HZ;
+package frc.robot.subsystems.drive.io;
 
 import com.studica.frc.AHRS;
 import com.studica.frc.AHRS.NavXComType;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.util.Units;
+import frc.robot.hardware.phoenix.PhoenixOdometryThread;
 import java.util.Queue;
 
 /** IO implementation for NavX. */
 public class GyroIONavX implements GyroIO {
-  private final AHRS navX = new AHRS(NavXComType.kMXP_SPI, (byte) ODOMETRY_HZ);
+  private final AHRS navX;
   private final Queue<Double> yawPositionQueue;
   private final Queue<Double> yawTimestampQueue;
 
-  public GyroIONavX() {
-    yawTimestampQueue = PhoenixOdometryThread.getInstance().makeTimestampQueue();
-    yawPositionQueue = PhoenixOdometryThread.getInstance().registerSignal(navX::getYaw);
+  public GyroIONavX(PhoenixOdometryThread odometryThread, double odometryHz) {
+    navX = new AHRS(NavXComType.kMXP_SPI, (byte) odometryHz);
+    yawTimestampQueue = odometryThread.makeTimestampQueue();
+    yawPositionQueue = odometryThread.registerSignal(navX::getYaw);
   }
 
   @Override

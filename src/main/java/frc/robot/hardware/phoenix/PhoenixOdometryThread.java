@@ -5,10 +5,7 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
-package frc.robot.subsystems.drive;
-
-import static frc.robot.Constants.CAN_BUS;
-import static frc.robot.Constants.ODOMETRY_HZ;
+package frc.robot.hardware.phoenix;
 
 import com.ctre.phoenix6.BaseStatusSignal;
 import com.ctre.phoenix6.StatusSignal;
@@ -39,17 +36,17 @@ public class PhoenixOdometryThread extends Thread {
   private final List<Queue<Double>> genericQueues = new ArrayList<>();
   private final List<Queue<Double>> timestampQueues = new ArrayList<>();
 
-  private static boolean isCANFD = CAN_BUS.isNetworkFD();
-  private static PhoenixOdometryThread instance = null;
+  private final boolean isCANFD;
+  private final double odometryHz;
+  private final Lock odometryLock;
 
-  public static PhoenixOdometryThread getInstance() {
-    if (instance == null) {
-      instance = new PhoenixOdometryThread();
-    }
-    return instance;
-  }
-
-  private PhoenixOdometryThread() {
+  /**
+   * @param odometryLock shared with Drive, so Drive never reads half-written samples
+   */
+  public PhoenixOdometryThread(PhoenixConfig config, Lock odometryLock) {
+    this.isCANFD = config.canBus().isNetworkFD();
+    this.odometryHz = config.odometryHz();
+    this.odometryLock = odometryLock;
     setName("PhoenixOdometryThread");
     setDaemon(true);
   }
@@ -65,7 +62,7 @@ public class PhoenixOdometryThread extends Thread {
   public Queue<Double> registerSignal(StatusSignal<Angle> signal) {
     Queue<Double> queue = new ArrayBlockingQueue<>(20);
     signalsLock.lock();
-    Drive.odometryLock.lock();
+    odometryLock.lock();
     try {
       BaseStatusSignal[] newSignals = new BaseStatusSignal[phoenixSignals.length + 1];
       System.arraycopy(phoenixSignals, 0, newSignals, 0, phoenixSignals.length);
@@ -74,7 +71,7 @@ public class PhoenixOdometryThread extends Thread {
       phoenixQueues.add(queue);
     } finally {
       signalsLock.unlock();
-      Drive.odometryLock.unlock();
+      odometryLock.unlock();
     }
     return queue;
   }
@@ -83,13 +80,13 @@ public class PhoenixOdometryThread extends Thread {
   public Queue<Double> registerSignal(DoubleSupplier signal) {
     Queue<Double> queue = new ArrayBlockingQueue<>(20);
     signalsLock.lock();
-    Drive.odometryLock.lock();
+    odometryLock.lock();
     try {
       genericSignals.add(signal);
       genericQueues.add(queue);
     } finally {
       signalsLock.unlock();
-      Drive.odometryLock.unlock();
+      odometryLock.unlock();
     }
     return queue;
   }
@@ -97,11 +94,11 @@ public class PhoenixOdometryThread extends Thread {
   /** Returns a new queue that returns timestamp values for each sample. */
   public Queue<Double> makeTimestampQueue() {
     Queue<Double> queue = new ArrayBlockingQueue<>(20);
-    Drive.odometryLock.lock();
+    odometryLock.lock();
     try {
       timestampQueues.add(queue);
     } finally {
-      Drive.odometryLock.unlock();
+      odometryLock.unlock();
     }
     return queue;
   }
@@ -113,12 +110,12 @@ public class PhoenixOdometryThread extends Thread {
       signalsLock.lock();
       try {
         if (isCANFD && phoenixSignals.length > 0) {
-          BaseStatusSignal.waitForAll(2.0 / ODOMETRY_HZ, phoenixSignals);
+          BaseStatusSignal.waitForAll(2.0 / odometryHz, phoenixSignals);
         } else {
           // "waitForAll" does not support blocking on multiple signals with a bus
           // that is not CAN FD, regardless of Pro licensing. No reasoning for this
           // behavior is provided by the documentation.
-          Thread.sleep((long) (1000.0 / ODOMETRY_HZ));
+          Thread.sleep((long) (1000.0 / odometryHz));
           if (phoenixSignals.length > 0) BaseStatusSignal.refreshAll(phoenixSignals);
         }
       } catch (InterruptedException e) {
@@ -128,7 +125,7 @@ public class PhoenixOdometryThread extends Thread {
       }
 
       // Save new data to queues
-      Drive.odometryLock.lock();
+      odometryLock.lock();
       try {
         // Sample timestamp is current FPGA time minus average CAN latency
         // Default timestamps from Phoenix are NOT compatible with
@@ -153,7 +150,7 @@ public class PhoenixOdometryThread extends Thread {
           timestampQueues.get(i).offer(timestamp);
         }
       } finally {
-        Drive.odometryLock.unlock();
+        odometryLock.unlock();
       }
     }
   }

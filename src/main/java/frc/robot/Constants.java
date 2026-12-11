@@ -38,6 +38,9 @@ public final class Constants {
   /** Rate for signals only used to watch the robot's health, like motor currents. */
   public static final double HEALTH_SIGNAL_HZ = 10.0;
 
+  /** False while no gyro is fitted: heading then comes from the wheel encoders alone. */
+  public static final boolean HAS_GYRO = false;
+
   public static enum Mode {
     /** Running on a real robot. */
     REAL,

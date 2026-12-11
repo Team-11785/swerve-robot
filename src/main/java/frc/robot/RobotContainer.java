@@ -9,131 +9,102 @@ package frc.robot;
 
 import com.pathplanner.lib.auto.AutoBuilder;
 import edu.wpi.first.math.geometry.Rotation2d;
-import edu.wpi.first.wpilibj.GenericHID;
-import edu.wpi.first.wpilibj.XboxController;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.Commands;
 import edu.wpi.first.wpilibj2.command.button.CommandXboxController;
 import edu.wpi.first.wpilibj2.command.sysid.SysIdRoutine;
+import frc.robot.auto.PathPlannerSetup;
 import frc.robot.commands.DriveCommands;
+import frc.robot.commands.DriveSysId;
 import frc.robot.commands.JoystickDrive;
 import frc.robot.commands.ResetHeading;
-import frc.robot.generated.TunerConstants;
+import frc.robot.di.DriveContainer;
+import frc.robot.di.RealHardware;
+import frc.robot.di.ReplayHardware;
+import frc.robot.di.RobotHardware;
+import frc.robot.di.SimHardware;
+import frc.robot.hardware.phoenix.PhoenixConfig;
+import frc.robot.hardware.phoenix.PhoenixContext;
+import frc.robot.hardware.phoenix.PhoenixOdometryThread;
+import frc.robot.hardware.phoenix.PhoenixSignals;
 import frc.robot.subsystems.drive.Drive;
-import frc.robot.subsystems.drive.GyroIO;
-import frc.robot.subsystems.drive.GyroIONone;
-import frc.robot.subsystems.drive.ModuleIO;
-import frc.robot.subsystems.drive.ModuleIOSim;
-import frc.robot.subsystems.drive.ModuleIOTalonFX;
+import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReentrantLock;
 import org.littletonrobotics.junction.networktables.LoggedDashboardChooser;
 
 /**
- * This class is where the bulk of the robot should be declared. Since Command-based is a
- * "declarative" paradigm, very little robot logic should actually be handled in the {@link Robot}
- * periodic methods (other than the scheduler calls). Instead, the structure of the robot (including
- * subsystems, commands, and button mappings) should be declared here.
+ * The composition root: the one place the robot is assembled. It picks the hardware for the current
+ * mode, builds the subsystems from it, and binds the controller.
  */
 public class RobotContainer {
-  // Subsystems
+  private static final int DRIVER_CONTROLLER_PORT = 0;
+
+  private final PhoenixSignals phoenixSignals = new PhoenixSignals();
+  private final Lock odometryLock = new ReentrantLock();
+  private final CommandXboxController controller =
+      new CommandXboxController(DRIVER_CONTROLLER_PORT);
   private final Drive drive;
-
-  // Controller
-  private final CommandXboxController controller = new CommandXboxController(0);
-
-  // Dashboard inputs
   private final LoggedDashboardChooser<Command> autoChooser;
 
-  /** The container for the robot. Contains subsystems, OI devices, and commands. */
   public RobotContainer() {
-    switch (Constants.currentMode) {
-      case REAL:
-        // Real robot, instantiate hardware IO implementations
-        // ModuleIOTalonFX is intended for modules with TalonFX drive, TalonFX turn, and
-        // a CANcoder
-        drive =
-            new Drive(
-                new GyroIONone(),
-                new ModuleIOTalonFX(TunerConstants.FrontLeft),
-                new ModuleIOTalonFX(TunerConstants.FrontRight),
-                new ModuleIOTalonFX(TunerConstants.BackLeft),
-                new ModuleIOTalonFX(TunerConstants.BackRight));
+    RobotHardware hardware = createHardware(Constants.currentMode);
+    DriveContainer driveContainer = new DriveContainer(hardware, odometryLock, Constants.HAS_GYRO);
+    drive = driveContainer.getDrive();
 
-        // The ModuleIOTalonFXS implementation provides an example implementation for
-        // TalonFXS controller connected to a CANdi with a PWM encoder. The
-        // implementations
-        // of ModuleIOTalonFX, ModuleIOTalonFXS, and ModuleIOSpark (from the Spark
-        // swerve
-        // template) can be freely intermixed to support alternative hardware
-        // arrangements.
-        // Please see the AdvantageKit template documentation for more information:
-        // https://docs.advantagekit.org/getting-started/template-projects/talonfx-swerve-template#custom-module-implementations
-        //
-        // drive =
-        // new Drive(
-        // new GyroIOPigeon2(),
-        // new ModuleIOTalonFXS(TunerConstants.FrontLeft),
-        // new ModuleIOTalonFXS(TunerConstants.FrontRight),
-        // new ModuleIOTalonFXS(TunerConstants.BackLeft),
-        // new ModuleIOTalonFXS(TunerConstants.BackRight));
-        break;
-
-      case SIM:
-        // Sim robot, instantiate physics sim IO implementations
-        drive =
-            new Drive(
-                new GyroIONone(),
-                new ModuleIOSim(TunerConstants.FrontLeft),
-                new ModuleIOSim(TunerConstants.FrontRight),
-                new ModuleIOSim(TunerConstants.BackLeft),
-                new ModuleIOSim(TunerConstants.BackRight));
-        break;
-
-      default:
-        // Replayed robot, disable IO implementations
-        drive =
-            new Drive(
-                new GyroIO() {},
-                new ModuleIO() {},
-                new ModuleIO() {},
-                new ModuleIO() {},
-                new ModuleIO() {});
-        break;
-    }
-
-    // Set up auto routines
+    PathPlannerSetup.configure(drive, driveContainer.getConfig());
     autoChooser = new LoggedDashboardChooser<>("Auto Choices", AutoBuilder.buildAutoChooser());
+    addCharacterizationOptions(new DriveSysId(drive));
+    configureButtonBindings();
+  }
 
-    // Set up SysId routines
+  /** Refreshes every Phoenix signal in one CAN call. Robot runs this before the scheduler. */
+  public void refreshSensors() {
+    phoenixSignals.refreshAll();
+  }
+
+  public Command getAutonomousCommand() {
+    return autoChooser.get();
+  }
+
+  private RobotHardware createHardware(Constants.Mode mode) {
+    return switch (mode) {
+      case REAL -> new RealHardware(createPhoenixContext());
+      case SIM -> new SimHardware();
+      case REPLAY -> new ReplayHardware();
+    };
+  }
+
+  private PhoenixContext createPhoenixContext() {
+    PhoenixConfig config =
+        new PhoenixConfig(
+            Constants.CAN_BUS,
+            Constants.USE_FOC,
+            Constants.ODOMETRY_HZ,
+            Constants.CONTROL_SIGNAL_HZ,
+            Constants.HEALTH_SIGNAL_HZ);
+    return new PhoenixContext(
+        config, new PhoenixOdometryThread(config, odometryLock), phoenixSignals);
+  }
+
+  private void addCharacterizationOptions(DriveSysId sysId) {
     autoChooser.addOption(
         "Drive Wheel Radius Characterization", DriveCommands.wheelRadiusCharacterization(drive));
     autoChooser.addOption(
         "Drive Simple FF Characterization", DriveCommands.feedforwardCharacterization(drive));
     autoChooser.addOption(
-        "Drive SysId (Quasistatic Forward)",
-        drive.sysIdQuasistatic(SysIdRoutine.Direction.kForward));
+        "Drive SysId (Quasistatic Forward)", sysId.quasistatic(SysIdRoutine.Direction.kForward));
     autoChooser.addOption(
-        "Drive SysId (Quasistatic Reverse)",
-        drive.sysIdQuasistatic(SysIdRoutine.Direction.kReverse));
+        "Drive SysId (Quasistatic Reverse)", sysId.quasistatic(SysIdRoutine.Direction.kReverse));
     autoChooser.addOption(
-        "Drive SysId (Dynamic Forward)", drive.sysIdDynamic(SysIdRoutine.Direction.kForward));
+        "Drive SysId (Dynamic Forward)", sysId.dynamic(SysIdRoutine.Direction.kForward));
     autoChooser.addOption(
-        "Drive SysId (Dynamic Reverse)", drive.sysIdDynamic(SysIdRoutine.Direction.kReverse));
-
-    // Configure the button bindings
-    configureButtonBindings();
+        "Drive SysId (Dynamic Reverse)", sysId.dynamic(SysIdRoutine.Direction.kReverse));
   }
 
-  /**
-   * Use this method to define your button->command mappings. Buttons can be created by
-   * instantiating a {@link GenericHID} or one of its subclasses ({@link
-   * edu.wpi.first.wpilibj.Joystick} or {@link XboxController}), and then passing it to a {@link
-   * edu.wpi.first.wpilibj2.command.button.JoystickButton}.
-   */
   private void configureButtonBindings() {
-    // Default command, normal field-relative drive
     drive.setDefaultCommand(new JoystickDrive(drive, controller));
 
-    // Lock to 0° when A button is held
+    // Lock to 0° while A is held
     controller
         .a()
         .whileTrue(
@@ -143,19 +114,10 @@ public class RobotContainer {
                 () -> -controller.getLeftX(),
                 () -> Rotation2d.kZero));
 
-    // Switch to X pattern when X button is pressed
+    // X pattern when X is pressed
     controller.x().onTrue(Commands.runOnce(drive::stopWithX, drive));
 
-    // Re-zero field forward when B button is pressed
+    // Re-zero field forward when B is pressed
     controller.b().onTrue(new ResetHeading(drive));
-  }
-
-  /**
-   * Use this to pass the autonomous command to the main {@link Robot} class.
-   *
-   * @return the command to run in autonomous
-   */
-  public Command getAutonomousCommand() {
-    return autoChooser.get();
   }
 }

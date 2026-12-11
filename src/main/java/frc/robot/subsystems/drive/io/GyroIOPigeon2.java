@@ -5,10 +5,7 @@
 // license that can be found in the LICENSE file
 // at the root directory of this project.
 
-package frc.robot.subsystems.drive;
-
-import static frc.robot.Constants.CAN_BUS;
-import static frc.robot.Constants.ODOMETRY_HZ;
+package frc.robot.subsystems.drive.io;
 
 import com.ctre.phoenix6.BaseStatusSignal;
 import com.ctre.phoenix6.StatusSignal;
@@ -18,32 +15,35 @@ import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.util.Units;
 import edu.wpi.first.units.measure.Angle;
 import edu.wpi.first.units.measure.AngularVelocity;
-import frc.robot.generated.TunerConstants;
-import frc.robot.util.PhoenixSignals;
+import frc.robot.hardware.phoenix.PhoenixContext;
 import java.util.Queue;
 
 /** IO implementation for Pigeon 2. */
 public class GyroIOPigeon2 implements GyroIO {
-  private final Pigeon2 pigeon = new Pigeon2(TunerConstants.DrivetrainConstants.Pigeon2Id, CAN_BUS);
-  private final StatusSignal<Angle> yaw = pigeon.getYaw();
+  private final Pigeon2 pigeon;
+  private final StatusSignal<Angle> yaw;
   private final Queue<Double> yawPositionQueue;
   private final Queue<Double> yawTimestampQueue;
-  private final StatusSignal<AngularVelocity> yawVelocity = pigeon.getAngularVelocityZWorld();
+  private final StatusSignal<AngularVelocity> yawVelocity;
 
-  public GyroIOPigeon2() {
-    if (TunerConstants.DrivetrainConstants.Pigeon2Configs != null) {
-      pigeon.getConfigurator().apply(TunerConstants.DrivetrainConstants.Pigeon2Configs);
-    } else {
-      pigeon.getConfigurator().apply(new Pigeon2Configuration());
-    }
+  /**
+   * @param pigeonConfigs applied to the Pigeon on startup, or null to use factory defaults
+   */
+  public GyroIOPigeon2(int pigeonId, Pigeon2Configuration pigeonConfigs, PhoenixContext phoenix) {
+    pigeon = new Pigeon2(pigeonId, phoenix.config().canBus());
+    yaw = pigeon.getYaw();
+    yawVelocity = pigeon.getAngularVelocityZWorld();
+    pigeon
+        .getConfigurator()
+        .apply(pigeonConfigs != null ? pigeonConfigs : new Pigeon2Configuration());
 
     pigeon.getConfigurator().setYaw(0.0);
-    yaw.setUpdateFrequency(ODOMETRY_HZ);
+    yaw.setUpdateFrequency(phoenix.config().odometryHz());
     yawVelocity.setUpdateFrequency(50.0);
     pigeon.optimizeBusUtilization();
-    PhoenixSignals.register(yaw, yawVelocity);
-    yawTimestampQueue = PhoenixOdometryThread.getInstance().makeTimestampQueue();
-    yawPositionQueue = PhoenixOdometryThread.getInstance().registerSignal(yaw.clone());
+    phoenix.signals().register(yaw, yawVelocity);
+    yawTimestampQueue = phoenix.odometryThread().makeTimestampQueue();
+    yawPositionQueue = phoenix.odometryThread().registerSignal(yaw.clone());
   }
 
   @Override

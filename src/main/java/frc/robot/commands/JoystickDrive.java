@@ -1,12 +1,12 @@
 package frc.robot.commands;
 
-import edu.wpi.first.math.MathUtil;
 import edu.wpi.first.math.filter.SlewRateLimiter;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.kinematics.ChassisSpeeds;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.button.CommandXboxController;
+import frc.robot.input.JoystickShaping;
 import frc.robot.subsystems.drive.Drive;
 import frc.robot.util.AllianceFlip;
 
@@ -61,22 +61,13 @@ public class JoystickDrive extends Command {
     return false;
   }
 
-  /** Left stick as a field direction, with a round deadband and squared length. */
   private Translation2d readTranslationStick() {
-    double forward = -controller.getLeftY();
-    double left = -controller.getLeftX();
-    double length = MathUtil.applyDeadband(Math.hypot(forward, left), DEADBAND);
-    if (length == 0.0) {
-      return Translation2d.kZero;
-    }
-    Rotation2d direction = new Rotation2d(forward, left);
-    return new Translation2d(length * length, direction);
+    return JoystickShaping.shapeTranslation(
+        -controller.getLeftY(), -controller.getLeftX(), DEADBAND);
   }
 
-  /** Right stick X as counter-clockwise turn, with a deadband and squared (sign kept). */
   private double readRotationStick() {
-    double counterClockwise = MathUtil.applyDeadband(-controller.getRightX(), DEADBAND);
-    return Math.copySign(counterClockwise * counterClockwise, counterClockwise);
+    return JoystickShaping.shapeAxis(-controller.getRightX(), DEADBAND);
   }
 
   /** The robot heading measured from the driver's "forward", which flips on the red alliance. */
